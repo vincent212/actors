@@ -16,11 +16,19 @@ class DeserializedMessage {
   /// Name of the receiver actor.
   final String receiver;
 
+  /// Sender wall-clock send time from `sent_at_ms`, or null if absent.
+  final int? sentAtEpochMillis;
+
+  /// W3C traceparent from `traceparent`, or null if absent.
+  final String? traceparent;
+
   DeserializedMessage({
     required this.message,
     required this.senderActor,
     required this.senderEndpoint,
     required this.receiver,
+    this.sentAtEpochMillis,
+    this.traceparent,
   });
 }
 
@@ -35,9 +43,14 @@ class DeserializedMessage {
 ///   "sender_endpoint": "tcp://localhost:6000",
 ///   "receiver": "remote_pong",
 ///   "message_type": "PingMessage",
-///   "message": { ... }
+///   "message": { ... },
+///   "sent_at_ms": 1765600000000,      // optional
+///   "traceparent": "00-<trace-id>-<span-id>-01"  // optional
 /// }
 /// ```
+///
+/// `sent_at_ms` and `traceparent` are optional: [deserialize] tolerates their
+/// absence, and `traceparent` is omitted from the output when null.
 class JsonSerializer {
   /// Factory for creating messages.
   final MessageFactory factory;
@@ -51,13 +64,17 @@ class JsonSerializer {
     required String senderEndpoint,
     required String receiver,
     required Message message,
+    int? sentAtEpochMillis,
+    String? traceparent,
   }) {
-    final envelope = {
+    final envelope = <String, dynamic>{
       'sender_actor': senderActor,
       'sender_endpoint': senderEndpoint,
       'receiver': receiver,
       'message_type': message.messageType,
       'message': message.toMap(),
+      'sent_at_ms': sentAtEpochMillis ?? DateTime.now().millisecondsSinceEpoch,
+      if (traceparent != null) 'traceparent': traceparent,
     };
     return utf8.encode(jsonEncode(envelope));
   }
@@ -74,11 +91,16 @@ class JsonSerializer {
 
     final message = factory.create(messageType, messageData);
 
+    final sentAtRaw = json['sent_at_ms'];
+    final traceRaw = json['traceparent'];
+
     return DeserializedMessage(
       message: message,
       senderActor: senderActor,
       senderEndpoint: senderEndpoint,
       receiver: receiver,
+      sentAtEpochMillis: sentAtRaw is num ? sentAtRaw.toInt() : null,
+      traceparent: traceRaw is String ? traceRaw : null,
     );
   }
 }

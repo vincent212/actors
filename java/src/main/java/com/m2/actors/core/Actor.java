@@ -52,6 +52,12 @@ public abstract class Actor {
     // Current sequence number for coordinated mode (set during message processing)
     private volatile long currentSequence = -1;
 
+    // Envelope metadata for the message currently being processed
+    private volatile Envelope currentEnvelope;
+    private volatile long currentDequeuedAtNanos;
+    // Explicit traceparent for outgoing sends during the current handler (overrides inherited)
+    private volatile String outgoingTraceparent;
+
     /**
      * Creates an actor with the given name.
      * Handler methods are discovered via reflection.
@@ -204,9 +210,13 @@ public abstract class Actor {
             usingFastSend = true;
             replyMessage = null;
             replyTo = sender != null ? new com.m2.actors.local.LocalActorRef(sender, sender.getManager()) : null;
+            beginEnvelope(new Envelope(
+                sender != null ? sender.getName() : null, getName(), msg, replyTo,
+                sender != null ? sender.outgoingTraceparent() : null));
             receive(msg);
             return replyMessage;
         } finally {
+            endEnvelope();
             usingFastSend = false;
             replyMessage = null;
             replyTo = null;
@@ -269,8 +279,10 @@ public abstract class Actor {
         lockForProcessing();
         try {
             setReplyTo(env.senderRef());
+            beginEnvelope(env);
             receive(env.message());
         } finally {
+            endEnvelope();
             setReplyTo(null);
             unlockAfterProcessing();
         }
@@ -286,6 +298,86 @@ public abstract class Actor {
      */
     public void post(String sender, Message msg, ActorRef senderRef) {
         mailbox.push(new Envelope(sender, getName(), msg, senderRef));
+    }
+
+    /**
+     * Posts a message with a W3C traceparent to this actor's mailbox.
+     * The envelope is stamped with the current nanoTime and wall-clock time.
+     *
+     * @param traceparent W3C traceparent value, may be null
+     */
+    public void post(String sender, Message msg, ActorRef senderRef, String traceparent) {
+        mailbox.push(new Envelope(sender, getName(), msg, senderRef, traceparent));
+    }
+
+    /**
+     * Posts a message whose wall-clock send time is already known (e.g. carried
+     * over the wire as {@code sent_at_ms}). {@code sentAtNanos} is still taken
+     * locally at enqueue, so mailbox wait is measured on this JVM's clock.
+     */
+    public void post(String sender, Message msg, ActorRef senderRef,
+                     long sentAtEpochMillis, String traceparent) {
+        mailbox.push(new Envelope(sender, getName(), msg, senderRef,
+                                  System.nanoTime(), sentAtEpochMillis, traceparent));
+    }
+
+    // ---- Envelope metadata -------------------------------------------------
+
+    private void beginEnvelope(Envelope env) {
+        currentDequeuedAtNanos = System.nanoTime();
+        currentEnvelope = env;
+        outgoingTraceparent = null;
+    }
+
+    private void endEnvelope() {
+        currentEnvelope = null;
+        outgoingTraceparent = null;
+    }
+
+    /**
+     * Returns the envelope of the message currently being processed, or null
+     * when called outside a handler. Read-only; use it in an {@code on(Msg)}
+     * handler to get {@link Envelope#sentAtNanos()},
+     * {@link Envelope#sentAtEpochMillis()} and {@link Envelope#traceparent()}.
+     */
+    public Envelope currentEnvelope() {
+        return currentEnvelope;
+    }
+
+    /**
+     * Nanoseconds the current message waited in the mailbox (dequeue time minus
+     * {@link Envelope#sentAtNanos()}), or -1 when called outside a handler.
+     * For fastSend this is ~0 since there is no mailbox.
+     */
+    public long currentMailboxWaitNanos() {
+        Envelope env = currentEnvelope;
+        if (env == null) {
+            return -1;
+        }
+        return currentDequeuedAtNanos - env.sentAtNanos();
+    }
+
+    /**
+     * Sets the traceparent attached to messages this actor sends for the rest of
+     * the current handler (e.g. after starting a child span). Cleared when the
+     * handler returns. Pass null to fall back to the inherited value.
+     */
+    public void setOutgoingTraceparent(String traceparent) {
+        this.outgoingTraceparent = traceparent;
+    }
+
+    /**
+     * The traceparent attached to messages this actor sends: the value set via
+     * {@link #setOutgoingTraceparent(String)} if any, else the traceparent of the
+     * message currently being processed, else null.
+     */
+    public String outgoingTraceparent() {
+        String explicit = outgoingTraceparent;
+        if (explicit != null) {
+            return explicit;
+        }
+        Envelope env = currentEnvelope;
+        return env != null ? env.traceparent() : null;
     }
 
     /**

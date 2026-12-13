@@ -37,7 +37,8 @@ public class LocalActorRef implements ActorRef {
         actor.post(
             sender != null ? sender.getName() : null,
             msg,
-            senderRef
+            senderRef,
+            sender != null ? sender.outgoingTraceparent() : null
         );
     }
 

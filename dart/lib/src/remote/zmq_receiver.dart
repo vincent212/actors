@@ -84,8 +84,10 @@ class ZmqReceiver {
       // final data = _receive();
       // final dm = serializer.deserialize(data);
       // final actorRef = manager.getActor(dm.receiver);
-      // if (actorRef != null) {
-      //   actorRef.send(dm.message, RemoteActorRef(...));
+      // if (actorRef is TraceableActorRef) {
+      //   actorRef.sendTraced(dm.message, RemoteActorRef(...),
+      //       traceparent: dm.traceparent,
+      //       sentAtEpochMillis: dm.sentAtEpochMillis);
       // }
     }
   }

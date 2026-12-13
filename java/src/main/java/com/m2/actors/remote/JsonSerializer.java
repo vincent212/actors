@@ -17,9 +17,15 @@ import java.util.Map;
  *   "sender_endpoint": "tcp://localhost:5555",
  *   "receiver": "TargetActor",
  *   "message_type": "PingMessage",
- *   "message": { ... message fields ... }
+ *   "message": { ... message fields ... },
+ *   "sent_at_ms": 1765600000000,                 // optional
+ *   "traceparent": "00-&lt;trace-id&gt;-&lt;span-id&gt;-01"   // optional
  * }
  * </pre>
+ *
+ * <p>{@code sent_at_ms} (sender wall clock, ms since epoch) and {@code traceparent}
+ * (W3C Trace Context) are optional: {@link #deserialize} tolerates their absence,
+ * and {@code traceparent} is omitted from the output when null.
  */
 public class JsonSerializer {
 
@@ -46,6 +52,19 @@ public class JsonSerializer {
      */
     public byte[] serialize(String senderActor, String senderEndpoint,
                            String receiver, Message msg) {
+        return serialize(senderActor, senderEndpoint, receiver, msg,
+                         System.currentTimeMillis(), null);
+    }
+
+    /**
+     * Serializes a message to JSON bytes with envelope metadata.
+     *
+     * @param sentAtEpochMillis Sender wall-clock time, written as {@code sent_at_ms}
+     * @param traceparent       W3C traceparent, written as {@code traceparent} when non-null
+     */
+    public byte[] serialize(String senderActor, String senderEndpoint,
+                           String receiver, Message msg,
+                           long sentAtEpochMillis, String traceparent) {
         try {
             Map<String, Object> envelope = new LinkedHashMap<>();
             envelope.put("sender_actor", senderActor);
@@ -53,6 +72,10 @@ public class JsonSerializer {
             envelope.put("receiver", receiver);
             envelope.put("message_type", msg.getMessageType());
             envelope.put("message", msg.toMap());
+            envelope.put("sent_at_ms", sentAtEpochMillis);
+            if (traceparent != null) {
+                envelope.put("traceparent", traceparent);
+            }
             return mapper.writeValueAsBytes(envelope);
         } catch (Exception e) {
             throw new RuntimeException("Failed to serialize message", e);
@@ -80,8 +103,14 @@ public class JsonSerializer {
 
             Message msg = factory.create(messageType, msgData);
 
+            Object sentAtRaw = envelope.get("sent_at_ms");
+            Long sentAtMs = sentAtRaw instanceof Number ? ((Number) sentAtRaw).longValue() : null;
+            Object tpRaw = envelope.get("traceparent");
+            String traceparent = tpRaw instanceof String ? (String) tpRaw : null;
+
             return new DeserializedMessage(
-                senderActor, senderEndpoint, receiver, messageType, msg);
+                senderActor, senderEndpoint, receiver, messageType, msg,
+                sentAtMs, traceparent);
         } catch (Exception e) {
             throw new RuntimeException("Failed to deserialize message", e);
         }

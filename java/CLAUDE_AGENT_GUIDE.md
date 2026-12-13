@@ -25,6 +25,33 @@ All source under `src/main/java/com/m2/actors/`, tests under `src/test/java/com/
 
 **Threading**: one virtual thread per actor, per-actor `BQueue` mailbox, `ReentrantLock` for fastSend safety.
 
+## Envelope metadata
+
+Every `Envelope` carries, besides routing info:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `sentAtNanos()` | `long` | `System.nanoTime()` at enqueue. Monotonic, same JVM only; use for mailbox wait. |
+| `sentAtEpochMillis()` | `long` | Wall-clock send time (ms). For remote messages: the sender's `sent_at_ms` if present, else local enqueue time. |
+| `traceparent()` | `String` (nullable) | W3C Trace Context `traceparent` value. |
+
+Reading it in a handler (the `on(Msg)` signature is unchanged):
+
+```java
+void on(OrderMessage msg) {
+    Envelope env = currentEnvelope();           // null outside a handler
+    long waitNs = currentMailboxWaitNanos();    // dequeue - sentAtNanos
+    String tp = env.traceparent();
+    setOutgoingTraceparent(childTp);            // optional: override for sends in this handler
+    send(next, new Fill(...));                  // carries childTp, else inherits tp
+}
+```
+
+- Propagation: a send made inside a handler carries `outgoingTraceparent()` (the explicit value, else the current message's). Sends from outside any handler carry null. `fastSend` handlers also see a `currentEnvelope()` (wait is ~0).
+- Inject at the edge with `actor.post(sender, msg, senderRef, traceparent)`.
+- Wire keys (remote sends): `sent_at_ms` (always written) and `traceparent` (written only when non-null). `JsonSerializer.serialize(..., sentAtEpochMillis, traceparent)`; `DeserializedMessage.sentAtEpochMillis()` / `traceparent()` return null when absent. `Manager.deliverRemote(sender, receiver, msg, sentAtMs, traceparent)` passes them into the envelope.
+- Compatibility: both keys are optional. Receivers that predate them ignore unknown keys (C++, Rust, Python and older Java/Dart look fields up by name); new receivers treat absent keys as null. No existing method signature changed.
+
 ## C++ Reference
 
 - `reply()`: `actors/cpp/src/Actor.cpp:152-161`
