@@ -6,7 +6,7 @@ import 'envelope.dart';
 /// ActorRef for actors in the same process.
 ///
 /// Uses a StreamController as the message queue.
-class LocalActorRef implements ActorRef {
+class LocalActorRef implements ActorRef, TraceableActorRef {
   @override
   final String name;
 
@@ -21,6 +21,15 @@ class LocalActorRef implements ActorRef {
   @override
   void send(Message msg, [ActorRef? sender]) {
     _queue.add(Envelope(msg, sender: sender));
+  }
+
+  @override
+  void sendTraced(Message msg, ActorRef? sender,
+      {String? traceparent, int? sentAtEpochMillis}) {
+    _queue.add(Envelope(msg,
+        sender: sender,
+        traceparent: traceparent,
+        sentAtEpochMillis: sentAtEpochMillis));
   }
 
   @override

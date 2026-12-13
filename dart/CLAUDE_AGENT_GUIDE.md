@@ -793,3 +793,31 @@ All languages use the same JSON wire format over ZMQ:
 - Snake case for wire format: `sender_actor`, `message_type`
 - Camel case for Dart code: `senderActor`, `messageType`
 - Serializer handles conversion automatically
+
+## Envelope metadata
+
+`Envelope` (LocalActorRef queue) and `ManagerEnvelope` (Manager queue) both implement `EnvelopeMetadata`:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `sentAtNanos` | `int` | `monotonicNanos()` at enqueue (Stopwatch, microsecond resolution). Same process only; use for mailbox wait. |
+| `sentAtEpochMillis` | `int` | Wall-clock send time (ms). For remote messages: the sender's `sent_at_ms` if present. |
+| `traceparent` | `String?` | W3C Trace Context `traceparent` value. |
+
+Reading it in a handler (handler signatures unchanged):
+
+```dart
+@Handler()
+void onOrderMessage(OrderMessage msg) {
+  final env = currentEnvelope!;            // null outside a handler
+  final waitNs = currentMailboxWaitNanos;  // dequeue - sentAtNanos
+  final tp = env.traceparent;
+  setOutgoingTraceparent(childTp);         // optional override for sends in this handler
+  send(next, FillMessage(...));            // carries childTp, else inherits tp
+}
+```
+
+- Propagation: `Manager.route` passes `sender.outgoingTraceparent` to targets implementing `TraceableActorRef` (`ManagerActorRef`, `LocalActorRef`, `RemoteActorRef`). `ActorRef.send` is unchanged; inject at the edge with `(ref as TraceableActorRef).sendTraced(msg, sender, traceparent: tp)`.
+- Wire keys: `sent_at_ms` (always written) and `traceparent` (written only when non-null). `DeserializedMessage.sentAtEpochMillis` / `.traceparent` are null when absent.
+- Compatibility: both keys are optional; older receivers ignore them, new receivers tolerate their absence. `IsolateEnvelope` (cross-isolate) does not carry these fields yet.
+- Not populated by `Actor.processMessage` (direct processing path); `currentEnvelope` is null there.
