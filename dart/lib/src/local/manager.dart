@@ -3,9 +3,10 @@ import 'dart:collection';
 import '../core/actor.dart';
 import '../core/actor_ref.dart';
 import '../core/message.dart';
+import 'envelope.dart';
 
 /// Envelope for Manager message routing.
-class ManagerEnvelope {
+class ManagerEnvelope implements EnvelopeMetadata {
   /// Target actor name.
   final String destination;
 
@@ -18,7 +19,27 @@ class ManagerEnvelope {
   /// Completer for fastSend replies.
   final Completer<Message?>? replyCompleter;
 
-  ManagerEnvelope(this.destination, this.message, this.senderRef, [this.replyCompleter]);
+  @override
+  final int sentAtNanos;
+
+  @override
+  final int sentAtEpochMillis;
+
+  @override
+  final String? traceparent;
+
+  ManagerEnvelope(this.destination, this.message, this.senderRef, [this.replyCompleter])
+      : sentAtNanos = monotonicNanos(),
+        sentAtEpochMillis = DateTime.now().millisecondsSinceEpoch,
+        traceparent = null;
+
+  /// Creates an envelope carrying trace metadata. [sentAtEpochMillis]
+  /// defaults to now; [sentAtNanos] is always taken at enqueue.
+  ManagerEnvelope.traced(this.destination, this.message, this.senderRef,
+      {this.replyCompleter, this.traceparent, int? sentAtEpochMillis})
+      : sentAtNanos = monotonicNanos(),
+        sentAtEpochMillis =
+            sentAtEpochMillis ?? DateTime.now().millisecondsSinceEpoch;
 
   bool get isFastSend => replyCompleter != null;
 }
@@ -26,7 +47,7 @@ class ManagerEnvelope {
 /// ActorRef for Manager-owned actors.
 ///
 /// Messages go directly to the Manager's pending queue.
-class ManagerActorRef implements ActorRef {
+class ManagerActorRef implements ActorRef, TraceableActorRef {
   @override
   final String name;
 
@@ -37,6 +58,13 @@ class ManagerActorRef implements ActorRef {
   @override
   void send(Message msg, [ActorRef? sender]) {
     _manager._enqueue(ManagerEnvelope(name, msg, sender));
+  }
+
+  @override
+  void sendTraced(Message msg, ActorRef? sender,
+      {String? traceparent, int? sentAtEpochMillis}) {
+    _manager._enqueue(ManagerEnvelope.traced(name, msg, sender,
+        traceparent: traceparent, sentAtEpochMillis: sentAtEpochMillis));
   }
 
   @override
@@ -102,7 +130,12 @@ class Manager {
   /// Routes a message from one actor to another.
   void route(Actor sender, ActorRef target, Message msg) {
     final senderRef = _refs[sender.name];
-    target.send(msg, senderRef);
+    if (target is TraceableActorRef) {
+      (target as TraceableActorRef).sendTraced(msg, senderRef,
+          traceparent: sender.outgoingTraceparent);
+    } else {
+      target.send(msg, senderRef);
+    }
   }
 
   /// Internal: enqueue a message.
@@ -135,6 +168,7 @@ class Manager {
     if (actor == null) return;
 
     actor.senderRef = env.senderRef;
+    actor.beginEnvelope(env);
     // Store completer for fastSend reply
     if (env.isFastSend) {
       actor.setFastSendCompleter(env.replyCompleter!);
@@ -153,6 +187,7 @@ class Manager {
       }
     } finally {
       actor.senderRef = null;
+      actor.endEnvelope();
       if (env.isFastSend) {
         actor.clearFastSendCompleter();
       }
@@ -165,10 +200,12 @@ class Manager {
     if (actor == null) return;
 
     actor.senderRef = env.senderRef;
+    actor.beginEnvelope(env);
     try {
       actor.receive(env.message);
     } finally {
       actor.senderRef = null;
+      actor.endEnvelope();
     }
   }
 

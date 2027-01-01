@@ -42,7 +42,9 @@ public class ZmqReceiver implements Runnable, AutoCloseable {
                     manager.deliverRemote(
                         dm.senderActor(),
                         dm.receiver(),
-                        dm.message()
+                        dm.message(),
+                        dm.sentAtEpochMillis(),
+                        dm.traceparent()
                     );
                 } catch (Exception e) {
                     System.err.println("Failed to process remote message: " + e.getMessage());

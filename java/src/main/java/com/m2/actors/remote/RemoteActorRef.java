@@ -69,7 +69,9 @@ public class RemoteActorRef implements ActorRef {
 
         // Send ZMQ message using LOCAL actor name (without group prefix)
         // Receiver will handle coordination when it actually processes the message
-        byte[] data = serializer.serialize(senderName, senderEndpoint, zmqReceiverName, msg);
+        String traceparent = senderActor != null ? senderActor.outgoingTraceparent() : null;
+        byte[] data = serializer.serialize(senderName, senderEndpoint, zmqReceiverName, msg,
+                                           System.currentTimeMillis(), traceparent);
         sender.send(endpoint, data);
     }
 

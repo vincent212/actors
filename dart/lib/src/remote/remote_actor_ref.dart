@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../core/actor_ref.dart';
 import '../core/message.dart';
+import '../local/envelope.dart';
 import 'json_serializer.dart';
 import 'zmq_sender.dart';
 
@@ -9,7 +10,7 @@ import 'zmq_sender.dart';
 ///
 /// Uses ZMQ PUSH socket and JSON serialization to send messages
 /// to remote actors.
-class RemoteActorRef implements ActorRef {
+class RemoteActorRef implements ActorRef, TraceableActorRef {
   @override
   final String name;
 
@@ -40,6 +41,13 @@ class RemoteActorRef implements ActorRef {
 
   @override
   void send(Message msg, [ActorRef? senderRef]) {
+    sendTraced(msg, senderRef);
+  }
+
+  /// Sends with `traceparent` and `sent_at_ms` in the wire envelope.
+  @override
+  void sendTraced(Message msg, ActorRef? senderRef,
+      {String? traceparent, int? sentAtEpochMillis}) {
     final senderName = senderRef?.name ?? localActorName;
 
     final data = serializer.serialize(
@@ -47,6 +55,8 @@ class RemoteActorRef implements ActorRef {
       senderEndpoint: localEndpoint,
       receiver: name,
       message: msg,
+      sentAtEpochMillis: sentAtEpochMillis,
+      traceparent: traceparent,
     );
 
     sender.send(endpoint, data);

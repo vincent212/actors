@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'actor_ref.dart';
 import 'message.dart';
+import '../local/envelope.dart';
 import '../local/manager.dart';
 import '../registry/isolate_registry_proxy.dart';
 
@@ -42,8 +43,54 @@ abstract class Actor {
   /// Completer for fastSend replies (set by Manager during fastSend processing).
   Completer<Message?>? _fastSendCompleter;
 
+  /// Envelope metadata of the message currently being processed.
+  EnvelopeMetadata? _currentEnvelope;
+
+  /// [monotonicNanos] when the current message was dequeued.
+  int _dequeuedAtNanos = 0;
+
+  /// Explicit traceparent for sends during the current handler.
+  String? _outgoingTraceparent;
+
   /// Creates an actor with the given name.
   Actor(this.name);
+
+  /// Metadata (sentAtNanos, sentAtEpochMillis, traceparent) of the message
+  /// currently being processed, or null outside a handler.
+  EnvelopeMetadata? get currentEnvelope => _currentEnvelope;
+
+  /// Nanoseconds the current message waited in the queue, or -1 outside a
+  /// handler. Microsecond resolution.
+  int get currentMailboxWaitNanos {
+    final env = _currentEnvelope;
+    if (env == null) return -1;
+    return _dequeuedAtNanos - env.sentAtNanos;
+  }
+
+  /// Sets the traceparent attached to messages this actor sends for the rest
+  /// of the current handler (e.g. after starting a child span). Cleared when
+  /// the handler returns. Pass null to fall back to the inherited value.
+  void setOutgoingTraceparent(String? traceparent) {
+    _outgoingTraceparent = traceparent;
+  }
+
+  /// Traceparent attached to outgoing sends: the explicit value from
+  /// [setOutgoingTraceparent], else the current message's traceparent, else null.
+  String? get outgoingTraceparent =>
+      _outgoingTraceparent ?? _currentEnvelope?.traceparent;
+
+  /// Marks the start of processing a message. Called by Manager.
+  void beginEnvelope(EnvelopeMetadata env) {
+    _dequeuedAtNanos = monotonicNanos();
+    _currentEnvelope = env;
+    _outgoingTraceparent = null;
+  }
+
+  /// Marks the end of processing a message. Called by Manager.
+  void endEnvelope() {
+    _currentEnvelope = null;
+    _outgoingTraceparent = null;
+  }
 
   /// Returns the manager this actor belongs to.
   Manager? get manager => _manager;

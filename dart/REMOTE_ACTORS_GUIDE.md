@@ -51,6 +51,27 @@ Messages are serialized as JSON (compatible with C++, Java, Python, Rust):
 - `message_type` - Class name for deserialization
 - `message` - The message data (Map)
 
+### Envelope metadata (optional keys)
+
+The Dart serializer also writes `sent_at_ms` (sender wall clock, ms since epoch) and, when set, `traceparent` (W3C Trace Context):
+
+```json
+{
+  "sender_actor": "dart_ping",
+  "sender_endpoint": "tcp://localhost:6001",
+  "receiver": "pong",
+  "message_type": "PingMessage",
+  "message": {"count": 1, "sender": "dart_ping"},
+  "sent_at_ms": 1765600000123,
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+}
+```
+
+- `JsonSerializer.serialize(..., sentAtEpochMillis:, traceparent:)` - both optional; `sent_at_ms` defaults to now, `traceparent` is omitted when null.
+- `DeserializedMessage.sentAtEpochMillis` / `.traceparent` are null when the sender did not include them (older senders, C++/Rust/Python).
+- `RemoteActorRef.sendTraced(msg, sender, traceparent: tp)` sends with a traceparent; `Actor.send` to a remote ref propagates the handler's `outgoingTraceparent` automatically.
+- A handler reads the values with `currentEnvelope` (see `CLAUDE_AGENT_GUIDE.md`, "Envelope metadata").
+
 ---
 
 ## Defining Messages

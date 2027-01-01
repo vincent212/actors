@@ -120,6 +120,21 @@ public class Manager {
      * @param msg The message
      */
     public void deliverRemote(String senderName, String receiverName, Message msg) {
+        deliverRemote(senderName, receiverName, msg, null, null);
+    }
+
+    /**
+     * Delivers a message that arrived from a remote actor, with wire metadata.
+     *
+     * @param senderName        Name of the remote sender
+     * @param receiverName      Name of the local receiver
+     * @param msg               The message
+     * @param sentAtEpochMillis Remote sender's wall-clock send time ({@code sent_at_ms}), or null if absent
+     * @param traceparent       W3C traceparent from the wire, or null if absent
+     */
+    public void deliverRemote(String senderName, String receiverName, Message msg,
+                              Long sentAtEpochMillis, String traceparent) {
+        long sentAtMs = sentAtEpochMillis != null ? sentAtEpochMillis : System.currentTimeMillis();
         Actor target = actors.get(receiverName);
         if (target == null) {
             return;
@@ -148,7 +163,7 @@ public class Manager {
 
             try {
                 // 4. Deliver message
-                target.post(senderName, msg, null);
+                target.post(senderName, msg, null, sentAtMs, traceparent);
             } finally {
                 // 5. Clear current sequence
                 target.setCurrentSequence(-1);
@@ -158,7 +173,7 @@ public class Manager {
             }
         } else {
             // Non-coordinated mode - direct delivery
-            target.post(senderName, msg, null);
+            target.post(senderName, msg, null, sentAtMs, traceparent);
         }
     }
 

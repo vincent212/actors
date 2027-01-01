@@ -47,6 +47,29 @@ All remote messages use the same JSON envelope format as Rust and Python:
 | `message_type` | Message class name (e.g., "Ping", "Pong") |
 | `message` | JSON object with message fields |
 
+### Envelope metadata (optional keys)
+
+Java and Dart senders add two optional top-level keys:
+
+```json
+{
+    "sender_actor": "ping",
+    "sender_endpoint": "tcp://localhost:5002",
+    "receiver": "pong",
+    "message_type": "Ping",
+    "message": {"count": 1},
+    "sent_at_ms": 1765600000123,
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `sent_at_ms` | Sender wall-clock send time, ms since epoch (for logs; not for latency across hosts without synced clocks) |
+| `traceparent` | W3C Trace Context header value; omitted when the send is not part of a trace |
+
+Compatibility: receivers must tolerate both keys being absent and must ignore them if they do not use them. The C++, Rust and Python receivers read fields by name, so extra keys are ignored; they do not emit or propagate these keys. In Java and Dart the receiving handler reads them via `currentEnvelope()` / `currentEnvelope` (see `java/CLAUDE_AGENT_GUIDE.md` and `dart/CLAUDE_AGENT_GUIDE.md`, "Envelope metadata").
+
 ## Message Serialization
 
 ### Understanding nlohmann/json
