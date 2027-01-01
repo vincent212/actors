@@ -1,0 +1,16 @@
+targets:
+  $default:
+    builders:
+      m2_actors|actorBuilder:
+        enabled: true
+        generate_for:
+          - lib/**
+          - example/**
+
+builders:
+  actorBuilder:
+    import: "package:m2_actors/src/builder/builder.dart"
+    builder_factories: ["actorBuilder"]
+    build_extensions: {".dart": [".g.dart"]}
+    auto_apply: dependents
+    build_to: source

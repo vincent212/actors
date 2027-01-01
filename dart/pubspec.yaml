@@ -1,0 +1,16 @@
+name: m2_actors
+version: 1.0.0
+description: Dart implementation of M2 actor framework for cross-language communication via JSON-over-ZMQ
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  ffi: ^2.1.0
+  meta: ^1.9.0
+
+dev_dependencies:
+  test: ^1.24.0
+  build_runner: ^2.4.0
+  source_gen: ^1.4.0
+  analyzer: ^6.0.0
