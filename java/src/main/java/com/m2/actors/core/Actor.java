@@ -4,6 +4,7 @@ import com.m2.actors.local.BQueue;
 import com.m2.actors.local.Envelope;
 import com.m2.actors.local.Manager;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
@@ -93,13 +94,51 @@ public abstract class Actor {
     public void receive(Message msg) {
         Method handler = handlers.get(msg.getClass());
         if (handler != null) {
+            // Captured before the call: a nested delivery into this actor clears
+            // currentEnvelope and usingFastSend when it ends.
+            Envelope envelope = currentEnvelope;
+            boolean fastSend = usingFastSend;
+            Throwable error = null;
+            beforeHandler(msg, envelope, fastSend);
             try {
                 handler.invoke(this, msg);
             } catch (Exception e) {
+                error = e instanceof InvocationTargetException ? e.getCause() : e;
                 throw new RuntimeException(
                     "Handler failed for " + msg.getClass().getSimpleName(), e);
+            } finally {
+                afterHandler(msg, envelope, fastSend, error);
             }
         }
+    }
+
+    /**
+     * Called immediately before a handler method runs, on the thread that runs
+     * it: the actor's own thread for mailbox delivery, the calling thread for
+     * fastSend. Not called for a message with no handler. Default: does nothing.
+     * An override must not throw; the framework does not catch an exception
+     * thrown here.
+     *
+     * @param msg      the message being handled
+     * @param envelope the envelope of this delivery ({@link #currentEnvelope()})
+     * @param fastSend true for delivery through fastSend, false for mailbox delivery
+     */
+    protected void beforeHandler(Message msg, Envelope envelope, boolean fastSend) {
+    }
+
+    /**
+     * Called immediately after a handler method returns or throws, on the same
+     * thread and with the same {@code envelope} and {@code fastSend} as the
+     * matching {@link #beforeHandler}. After it, {@link #receive} throws what it
+     * throws without this hook. Default: does nothing. An override must not
+     * throw; the framework does not catch an exception thrown here.
+     *
+     * @param msg      the message being handled
+     * @param envelope the envelope of this delivery
+     * @param fastSend true for delivery through fastSend, false for mailbox delivery
+     * @param error    null if the handler returned, else the throwable the handler threw
+     */
+    protected void afterHandler(Message msg, Envelope envelope, boolean fastSend, Throwable error) {
     }
 
     /**

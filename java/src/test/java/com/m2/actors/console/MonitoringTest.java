@@ -503,7 +503,7 @@ class MonitoringTest {
     /**
      * Dummy message for testing.
      */
-    static class DummyMessage extends Message {
+    static class DummyMessage implements Message {
     }
 
     /**

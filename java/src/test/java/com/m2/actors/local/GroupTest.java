@@ -25,7 +25,7 @@ public class GroupTest {
     /**
      * Simple test message with a value.
      */
-    public static class TestMessage extends Message {
+    public static class TestMessage implements Message {
         private final int value;
 
         public TestMessage(int value) {

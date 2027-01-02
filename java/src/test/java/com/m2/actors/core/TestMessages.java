@@ -7,7 +7,7 @@ import java.util.Map;
  */
 public class TestMessages {
 
-    public static class PingMessage extends Message {
+    public static class PingMessage implements Message {
         private final int count;
 
         public PingMessage() { this(0); }
@@ -15,7 +15,7 @@ public class TestMessages {
         public int getCount() { return count; }
     }
 
-    public static class PongMessage extends Message {
+    public static class PongMessage implements Message {
         private final int count;
 
         public PongMessage() { this(0); }
@@ -23,7 +23,7 @@ public class TestMessages {
         public int getCount() { return count; }
     }
 
-    public static class DataMessage extends Message {
+    public static class DataMessage implements Message {
         private final String value;
         private final int number;
 

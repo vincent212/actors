@@ -29,13 +29,13 @@ class FastSendTest {
         void on(PingMessage msg) { receivedCount++; }
     }
 
-    static class EchoRequest extends Message {
+    static class EchoRequest implements Message {
         private final String text;
         public EchoRequest(String text) { this.text = text; }
         public String getText() { return text; }
     }
 
-    static class EchoResponse extends Message {
+    static class EchoResponse implements Message {
         private final String echo;
         public EchoResponse(String echo) { this.echo = echo; }
         public String getEcho() { return echo; }
